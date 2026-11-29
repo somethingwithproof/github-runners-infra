@@ -26,7 +26,8 @@ const (
 	maxMetricsHeaderBytes       = 16 << 10
 )
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+// RFC 6598 shared address space, commonly used by private overlays.
+var cgnatPrefix = netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64, 0, 0}), 10)
 
 func validateMetricsAddr(raw string) (string, error) {
 	addr := strings.TrimSpace(raw)
