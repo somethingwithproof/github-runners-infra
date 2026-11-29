@@ -7,7 +7,7 @@ BINARY_DIR := bin
 
 build: $(BINARY_DIR)/webhook
 
-$(BINARY_DIR)/webhook: cmd/webhook/main.go internal/**/*.go
+$(BINARY_DIR)/webhook: cmd/webhook/main.go cmd/webhook/metrics.go internal/**/*.go
 	go build -o $@ ./cmd/webhook
 
 test:

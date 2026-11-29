@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"math/rand/v2"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -174,6 +176,7 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 }
 
@@ -189,10 +192,18 @@ func serveUntilShutdown(
 	startWorkers(workerCtx)
 
 	serverErr := make(chan error, 2)
+	var listeners sync.WaitGroup
 	if metrics != nil {
-		go func() { serverErr <- metrics.ListenAndServe() }()
+		listeners.Add(1)
+		go func() {
+			defer listeners.Done()
+			log.Printf("Metrics listener starting on %s", metrics.Addr)
+			serverErr <- metrics.ListenAndServe()
+		}()
 	}
+	listeners.Add(1)
 	go func() {
+		defer listeners.Done()
 		log.Print(i18n.T("webhook.log.starting", srv.Addr))
 		serverErr <- listen()
 	}()
@@ -207,12 +218,29 @@ func serveUntilShutdown(
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancelShutdown()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Print(i18n.T("webhook.log.http_shutdown", err))
-	}
-	if metrics != nil {
-		if err := metrics.Shutdown(shutdownCtx); err != nil {
+	var shutdownWG sync.WaitGroup
+	shutdownServer := func(s *http.Server) {
+		defer shutdownWG.Done()
+		if err := s.Shutdown(shutdownCtx); err != nil {
 			log.Print(i18n.T("webhook.log.http_shutdown", err))
+			_ = s.Close()
+		}
+	}
+	shutdownWG.Add(1)
+	go shutdownServer(srv)
+	if metrics != nil {
+		shutdownWG.Add(1)
+		go shutdownServer(metrics)
+	}
+	shutdownWG.Wait()
+	listeners.Wait()
+	close(serverErr)
+	if listenerErr == nil {
+		for err := range serverErr {
+			if unexpected := unexpectedListenerError(err); unexpected != nil {
+				listenerErr = unexpected
+				break
+			}
 		}
 	}
 	cancelWorkers()
@@ -720,7 +748,9 @@ func loadRuntimeConfig() (runtimeConfig, error) {
 	}
 	cfg.stateFile = envOrDefault("STATE_FILE", "/var/lib/github-runners/state.json")
 	cfg.requiredLabel = envOrDefault("REQUIRED_LABEL", "self-hosted")
-	cfg.metricsAddr = strings.TrimSpace(os.Getenv("METRICS_ADDR"))
+	if cfg.metricsAddr, err = validateMetricsAddr(os.Getenv("METRICS_ADDR")); err != nil {
+		return cfg, err
+	}
 	cfg.listenAddr = envOrDefault("LISTEN_ADDR", ":8080")
 	return cfg, nil
 }
@@ -789,9 +819,15 @@ func defaultInstanceSize(client webhook.ComputeClient) string {
 }
 
 func writeBudgetMetrics(w http.ResponseWriter, tracker *budget.Tracker) {
-	snap := tracker.Snapshot()
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
+	appendBudgetMetrics(w, tracker)
+}
+
+func appendBudgetMetrics(w io.Writer, tracker *budget.Tracker) {
+	snap := tracker.Snapshot()
 	_, _ = fmt.Fprintf(w,
 		"# TYPE budget_blocked_total counter\nbudget_blocked_total %d\n# TYPE estimated_spend_usd gauge\nestimated_spend_usd{window=\"daily\"} %.6f\nestimated_spend_usd{window=\"monthly\"} %.6f\nestimated_spend_usd{window=\"in_flight\"} %.6f\n",
 		snap.BudgetBlockedTotal, snap.DailySpendUSD, snap.MonthlySpendUSD, snap.InFlightSpendUSD,

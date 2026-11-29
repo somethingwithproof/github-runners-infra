@@ -66,16 +66,24 @@ func (s *FileStore) countLifecycleEvents(before, after Record, failure WorkKind)
 // Metrics returns a point-in-time copy. Completion markers are deduplication
 // entries and do not represent runner jobs.
 func (s *FileStore) Metrics(configuredProvider string) MetricsSnapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	snap := MetricsSnapshot{Providers: make(map[string]*ProviderMetrics)}
 	group := func(provider string) *ProviderMetrics {
 		label := providerLabel(provider)
 		if snap.Providers[label] == nil {
-			snap.Providers[label] = &ProviderMetrics{Records: make(map[Status]int), ProviderCounters: s.metrics[label]}
+			var counters ProviderCounters
+			if s != nil {
+				counters = s.metrics[label]
+			}
+			snap.Providers[label] = &ProviderMetrics{Records: make(map[Status]int), ProviderCounters: counters}
 		}
 		return snap.Providers[label]
 	}
+	if s == nil {
+		group(configuredProvider)
+		return snap
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	group(configuredProvider)
 	for provider := range s.metrics {
 		group(provider)

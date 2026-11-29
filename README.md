@@ -587,9 +587,10 @@ Admission reserves the estimated hourly rate for `MAX_RUNNER_AGE`. UTC daily and
 ### Monitor the controller
 
 Set `METRICS_ADDR=127.0.0.1:9090` to scrape `GET /metrics` on a separate
-listener. Leaving it unset disables this listener. Use a private interface
-reachable by your scraper. The webhook listener continues to serve budget
-metrics at its existing address.
+listener. Leaving it unset disables this listener. `METRICS_ADDR` must bind
+`localhost` or a loopback/private IP address with an explicit port; wildcard
+and public addresses are rejected. The webhook listener continues to serve
+budget metrics at its existing address.
 
 | Metric | What it measures |
 | --- | --- |
