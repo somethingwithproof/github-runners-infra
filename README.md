@@ -178,7 +178,7 @@ review.
 
 ## Prerequisites
 
-- Go 1.26.9 or newer from a maintained Go release line
+- Go 1.27.4 or newer
 - A Linux controller host with Caddy or another TLS reverse proxy
 - A GitHub App subscribed to `workflow_job` with repository Administration: write
   and Actions: read, scoped to the configured repository allowlist
