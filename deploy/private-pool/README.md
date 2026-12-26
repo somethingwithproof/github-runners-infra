@@ -35,6 +35,9 @@ runners or a pool of their own.
    `runner-controller-private-pool`. Give it no inbound rules, and allow outbound
    HTTP, HTTPS and DNS. The controller creates no droplets if the firewall has
    inbound rules or lacks the tag. It does not check the outbound rules.
+   The main README recommends HTTPS-only egress. This pool also needs HTTP, as the
+   Kadupul and Mantl pools do, because container builds fetch signed Debian
+   packages over HTTP. Leave HTTP out if no job needs it.
 3. Check that the DigitalOcean token has the scopes listed in the
    [main README](../../README.md). They include `vpc:read` and `firewall:read`.
 4. Build the controller from a reviewed commit and test it:
@@ -83,6 +86,7 @@ runners or a pool of their own.
 Set `MAX_ATTEMPTS` to 5 for the first tests. A droplet that never registers is
 replaced after `RUNNER_REGISTRATION_TIMEOUT` and counts as an attempt, so with 20 a
 broken template could use 20 droplets for one job. Cancelling the run stops it.
+Afterwards, set it back to 20 and restart the service.
 
 1. Start one small manual workflow. Check that its job runs, that the droplet has
    the pool's tag, and that the droplet is gone afterwards.
