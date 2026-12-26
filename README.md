@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/somethingwithproof/github-runners-infra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/somethingwithproof/github-runners-infra/actions/workflows/ci.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=somethingwithproof_github-runners-infra&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=somethingwithproof_github-runners-infra)
-[![Go minimum](https://img.shields.io/badge/Go_minimum-1.26.9-blue)](./go.mod)
+[![Go minimum](https://img.shields.io/badge/Go_minimum-1.27.0-blue)](./go.mod)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/somethingwithproof/github-runners-infra/badge)](https://scorecard.dev/viewer/?uri=github.com/somethingwithproof/github-runners-infra)
 
@@ -178,7 +178,7 @@ review.
 
 ## Prerequisites
 
-- Go 1.27.4 or newer
+- Go 1.27.0 or newer (`go.mod` selects the `go1.27.5` toolchain)
 - A Linux controller host with Caddy or another TLS reverse proxy
 - A GitHub App subscribed to `workflow_job` with repository Administration: write
   and Actions: read, scoped to the configured repository allowlist
@@ -710,6 +710,8 @@ The `webhook` and `installation-router` binaries embed translations for 48 local
 Locale selection honors POSIX environment variables (`LC_ALL`, `LC_MESSAGES`, `LANG`) and can be overridden with `--lang`:
 
 ```bash
+make build
+go build -o bin/installation-router ./cmd/installation-router
 ./bin/webhook --lang de
 LANG=ja_JP.UTF-8 ./bin/installation-router
 ```
@@ -720,7 +722,7 @@ Unset, `C`, `POSIX`, and unrecognized locales default to English.
 
 ```bash
 go test ./...
-go run cmd/webhook/main.go
+go run ./cmd/webhook
 ```
 
 ## License
