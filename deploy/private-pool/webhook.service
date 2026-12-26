@@ -1,0 +1,44 @@
+[Unit]
+Description=Ephemeral GitHub Actions runner controller for private repositories
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=webhook
+Group=webhook
+EnvironmentFile=/etc/github-runners/private-pool-env
+ExecStart=/usr/local/bin/private-pool-webhook
+Restart=always
+RestartSec=5
+StateDirectory=github-runners-private-pool
+StateDirectoryMode=0700
+UMask=0077
+
+# The controller needs network access and one writable state directory only.
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProcSubset=pid
+ProtectSystem=strict
+ReadWritePaths=/var/lib/github-runners-private-pool
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
