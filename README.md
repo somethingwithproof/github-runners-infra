@@ -139,6 +139,7 @@ repository runner completes a cross-job reassignment, the controller also
 verifies the completing run's origin and halts capacity replenishment if the run
 is untrusted. See
 [the Kadupul deployment](deploy/kadupul/README.md) for the isolated rollout.
+[The private pool](deploy/private-pool/README.md) has settings for private repositories only.
 Self-hosted workflows still execute
 repository code with root-equivalent Docker access on an isolated VM, so permit
 only explicitly trusted repositories and same-repository code. Prefer private subnets with
