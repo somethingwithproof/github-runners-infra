@@ -4,19 +4,18 @@
 package main
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/thomasvincent/github-runners-infra/internal/compute"
 )
 
 // setExampleEnv applies a deployment's env.example to the test process.
-func setExampleEnv(t *testing.T, pool string) {
+func setExampleEnv(t *testing.T, path string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", pool, "env.example"))
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,39 +26,53 @@ func setExampleEnv(t *testing.T, pool string) {
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			t.Fatalf("%s: not a KEY=value line: %q", pool, line)
+			t.Fatalf("%s: not a KEY=value line: %q", path, line)
 		}
 		t.Setenv(key, value)
 	}
 }
 
 func TestDeploymentExamplesLoad(t *testing.T) {
-	addresses := map[string]string{}
-	for _, pool := range []string{"kadupul", "mantl", "private-pool"} {
-		t.Run(pool, func(t *testing.T) {
-			setExampleEnv(t, pool)
+	examples, err := filepath.Glob(filepath.Join("..", "..", "deploy", "*", "env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(examples) < 3 {
+		t.Fatalf("found only %v", examples)
+	}
+	ports := map[string]string{}
+	for _, path := range examples {
+		t.Run(filepath.Base(filepath.Dir(path)), func(t *testing.T) {
+			setExampleEnv(t, path)
 			cfg, err := loadRuntimeConfig()
 			if err != nil {
 				t.Fatalf("settings do not load: %v", err)
 			}
-			if other, taken := addresses[cfg.listenAddr]; taken {
-				t.Fatalf("listens on %s, which %s also uses", cfg.listenAddr, other)
+			host, port, err := net.SplitHostPort(cfg.listenAddr)
+			if err != nil {
+				t.Fatal(err)
 			}
-			addresses[cfg.listenAddr] = pool
+			if host != "127.0.0.1" {
+				t.Errorf("listens on %q, want the local address only", cfg.listenAddr)
+			}
+			if other, taken := ports[port]; taken {
+				t.Errorf("port %s is also used by %s", port, other)
+			}
+			ports[port] = path
 		})
 	}
 }
 
 func TestPrivatePoolExample(t *testing.T) {
-	setExampleEnv(t, "private-pool")
+	setExampleEnv(t, filepath.Join("..", "..", "deploy", "private-pool", "env.example"))
 	cfg, err := loadRuntimeConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(cfg.allowedPublicRepositories) != 0 {
-		t.Fatalf("public repositories = %v, want none", cfg.allowedPublicRepositories)
+		t.Errorf("public repositories = %v, want none", cfg.allowedPublicRepositories)
 	}
-	if cfg.maxRunnerAge <= compute.DefaultDeadmanShutdownMinutes*time.Minute {
-		t.Fatalf("MAX_RUNNER_AGE %s would delete a droplet before its own shutdown timer", cfg.maxRunnerAge)
+	if deadman := time.Duration(cfg.deadmanShutdownMinutes) * time.Minute; cfg.maxRunnerAge <= deadman {
+		t.Errorf("MAX_RUNNER_AGE %s would delete a droplet before its %s shutdown timer", cfg.maxRunnerAge, deadman)
 	}
 }
