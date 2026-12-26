@@ -69,9 +69,20 @@ runners or a pool of their own.
    create droplets. Only a real job does.
 7. The installation router sends this installation's jobs to port 8080. Set
    `LISTEN_ADDR` to `127.0.0.1:8080` when the pool should receive them. Only one
-   service can use that port.
+   service can use that port. Then apply the change and start the service at every
+   boot:
+
+   ```sh
+   systemctl enable private-pool-webhook
+   systemctl restart private-pool-webhook
+   curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8080/health
+   ```
 
 ## Test
+
+Set `MAX_ATTEMPTS` to 5 for the first tests. A droplet that never registers is
+replaced after `RUNNER_REGISTRATION_TIMEOUT` and counts as an attempt, so with 20 a
+broken template could use 20 droplets for one job. Cancelling the run stops it.
 
 1. Start one small manual workflow. Check that its job runs, that the droplet has
    the pool's tag, and that the droplet is gone afterwards.

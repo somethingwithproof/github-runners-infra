@@ -12,12 +12,23 @@ import (
 	"time"
 )
 
-// setExampleEnv applies a deployment's env.example to the test process.
+// setExampleEnv replaces the test process's environment with a deployment's
+// env.example, so that the caller's settings cannot change the result.
 func setExampleEnv(t *testing.T, path string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if key == "" {
+			continue
+		}
+		t.Setenv(key, "") // restores the original value after the test
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
