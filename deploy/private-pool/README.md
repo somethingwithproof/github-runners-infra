@@ -14,7 +14,7 @@ settings, state, network and firewall.
 | `MAX_LIVE_RUNNERS` | 20 | More jobs wait in the state file. The DigitalOcean account limit is shared by all pools. |
 | `MAX_ATTEMPTS` | 20 | About 40 minutes of retries. With the default of 5, a job is given up after about 75 seconds, which is too short when DigitalOcean has no capacity for the size. |
 | `MAX_RUNNER_AGE` | 4h | Longer than the 3-hour shutdown timer inside each droplet. |
-| `DO_REGION` | `nyc3` | On 27 December 2026, a 3.3 GB GitHub Actions cache downloaded at about 4 MB/s in `sfo3` and about 18 MB/s in `nyc3`. Download links expire after about 10 minutes, so large caches failed in `sfo3`. `DO_VPC_UUID` must be a VPC in the same region. |
+| `DO_REGION` | `nyc3` | On 27 December 2026, a 3.3 GB GitHub Actions cache downloaded at about 4 MB/s in `sfo3` and about 18 MB/s in `nyc3`. In `sfo3` the restore had not finished after 10 minutes and failed. `DO_VPC_UUID` must be a VPC in the same region. |
 | `CLOUD_INIT_PATH` | the Mantl template | It has `sudo`, Docker, Compose and buildx. `runner.yaml.tmpl` gives jobs no `sudo`. |
 
 Jobs that run longer than 3 hours need a higher `RUNNER_DEADMAN_MINUTES` and
