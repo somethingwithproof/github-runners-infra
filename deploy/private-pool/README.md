@@ -42,9 +42,7 @@ check-runner-version /etc/github-runners/private-pool-env
 It fails when a newer release is more than 30 days old. Then update
 `RUNNER_VERSION` and `RUNNER_SHA256` together and restart the service while no
 job is running. The checksum is on the
-[release page](https://github.com/actions/runner/releases). With
-`RUNNER_PREBAKED=true`, the runner comes from the image instead, so rebuild the
-image too.
+[release page](https://github.com/actions/runner/releases).
 
 ## Install
 

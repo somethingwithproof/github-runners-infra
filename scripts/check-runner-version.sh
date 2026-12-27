@@ -27,7 +27,9 @@ releases=$(
   fi | curl --config - --fail --silent --show-error --location --retry 3 "$releases_url"
 ) || releases=
 # Some curl versions exit 0 after a failed request, so check the answer too.
-if ! jq --exit-status 'type == "array" and length > 0' <<<"$releases" >/dev/null 2>&1; then
+# --slurp makes jq 1.6 reject empty input as well.
+if ! jq --exit-status --slurp 'length == 1 and (.[0] | type == "array" and length > 0)' \
+  <<<"$releases" >/dev/null 2>&1; then
   echo "could not read the runner releases from GitHub" >&2
   exit 1
 fi
