@@ -126,9 +126,9 @@ report() {
   fi
   previous="$(cat "$file" 2>/dev/null || printf resolved)"
   [[ "$state" != "$previous" ]] || return 0
-  payload="$(jq --null-input --compact-output \
-    --arg state "$state" --arg title "$2: $WATCH_NAME" --arg body "${body:0:20000}" \
-    '{ref: "main", inputs: {state: $state, title: $title, body: $body}}')"
+  # The text names jobs, so it stays out of the process list.
+  payload="$(jq --raw-input --slurp --compact-output --arg state "$state" --arg title "$2: $WATCH_NAME" \
+    '{ref: "main", inputs: {state: $state, title: $title, body: .}}' <<<"${body:0:20000}")"
   request "$alert_token" --request POST --data-binary @/dev/fd/3 \
     "$api/repos/$ALERT_REPOSITORY/actions/workflows/$workflow/dispatches" 3<<<"$payload" ||
     fail 'cannot start the alert workflow'
@@ -154,10 +154,10 @@ fi
 
 # A job may be hidden in a repository that could not be read, so "resolved" needs
 # a complete answer.
-[[ -n "$waiting" || -z "$unreadable" ]] || exit 1
-
-report queue 'Jobs are waiting for a runner' "$waiting" \
-  "No job is waiting longer than $max_minutes minutes any more."
+if [[ -n "$waiting" || -z "$unreadable" ]]; then
+  report queue 'Jobs are waiting for a runner' "$waiting" \
+    "No job is waiting longer than $max_minutes minutes any more."
+fi
 
 if [[ -n "${RUNNER_VERSION:-}" ]]; then
   settings="$STATE_DIRECTORY/runner-watch-$WATCH_NAME-settings"
@@ -168,3 +168,5 @@ if [[ -n "${RUNNER_VERSION:-}" ]]; then
   [[ "$problem" != *'could not read the runner releases'* ]] || fail "$problem"
   report version 'The runner version needs an update' "$problem" 'The runner version is current enough.'
 fi
+
+[[ -z "$unreadable" ]] || exit 1

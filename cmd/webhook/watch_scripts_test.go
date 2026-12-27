@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -165,12 +166,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			runs = append(runs, map[string]int{"id": id})
 		}
 		runs = append(runs, map[string]int{"id": 7})
-		if r.URL.Query().Get("page") == "1" {
-			runs = runs[:min(len(runs), 100)]
-		} else {
-			runs = runs[min(len(runs), 100):]
+		page, err := strconv.Atoi(r.URL.Query().Get("page"))
+		if err != nil || page < 1 {
+			f.t.Errorf("unexpected page %q", r.URL.RawQuery)
+			page = 1
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": runs})
+		start := min((page-1)*100, len(runs))
+		_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": runs[start:min(start+100, len(runs))]})
 	case strings.HasPrefix(path, "/repos/o/r/actions/runs/1"):
 		_, _ = fmt.Fprint(w, `{"jobs":[]}`)
 	case path == "/repos/o/r/actions/runs/7/jobs":
@@ -239,6 +241,8 @@ func TestRunnerWatchScript(t *testing.T) {
 		{name: "GitHub fails", broken: true},
 		{name: "GitHub fails again", broken: true},
 		{name: "GitHub keeps failing", broken: true, want: []string{"open " + accessTitle}},
+		{name: "old version while GitHub fails", broken: true, version: "bad", want: []string{"open " + versionTitle}},
+		{name: "new version while GitHub fails", broken: true, version: "good", want: []string{"resolved " + versionTitle}},
 		{name: "GitHub works", jobs: []queuedJob{{"queued", "pool-label", 18 * time.Minute}}, ok: true, want: []string{"resolved " + accessTitle}},
 		{name: "second problem", jobs: []queuedJob{{"queued", "self-hosted", 21 * time.Minute}}, version: "bad", ok: true, want: []string{"open " + versionTitle}},
 		{name: "version is unknown", jobs: []queuedJob{{"queued", "self-hosted", 26 * time.Minute}}, version: "offline"},
