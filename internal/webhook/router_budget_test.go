@@ -5,6 +5,7 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -321,5 +322,91 @@ func TestDeletedRunnerSettlementRetriesAcrossRestart(t *testing.T) {
 	costs := tracker.Snapshot()
 	if err != nil || current.Status != state.StatusDeleted || costs.InFlightSpendUSD != 0 || costs.DailySpendUSD <= 0 {
 		t.Fatalf("retried settlement: %#v, %#v, %v", current, costs, err)
+	}
+}
+
+// fallbackCompute authorizes a more expensive machine than the first estimate,
+// as the multi-cloud router does when it falls back.
+type fallbackCompute struct{ *captureCompute }
+
+func (f fallbackCompute) CreateRunner(ctx context.Context, params compute.RunnerParams) (*compute.RunnerInstance, error) {
+	if err := params.CheckLaunchBudget("aws", "m7i.16xlarge", false); err != nil {
+		return nil, err
+	}
+	return f.captureCompute.CreateRunner(ctx, params)
+}
+
+func TestBudgetBlockDuringFallbackKeepsJobWaiting(t *testing.T) {
+	store := openTestStateStore(t)
+	comp := &captureCompute{fakeCompute: &fakeCompute{}}
+	tracker, err := budget.NewTracker(budget.Config{DailyCapUSD: 1, ReservationDuration: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewHandler(Config{
+		WebhookSecret:       []byte(testWebhookSecret),
+		GitHubClient:        &fakeGitHub{},
+		ComputeClient:       fallbackCompute{comp},
+		BudgetTracker:       tracker,
+		DefaultInstanceSize: "m7i.xlarge",
+		HourlyRateOverrides: map[string]float64{"aws": 50},
+		Store:               store,
+		RequiredLabel:       "self-hosted",
+		AllowedLabels:       []string{"self-hosted"},
+		AllowedRepositories: []string{"trusted/private-repo"},
+		RunnerVersion:       "2.336.0",
+		RunnerSHA256:        strings.Repeat("a", 64),
+		ChefInstallerSHA256: strings.Repeat("b", 64),
+		InstallationID:      42,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	key := "trusted/private-repo:703"
+	if _, err := store.Create(ctx, state.Record{
+		Key: key, DeliveryID: "del-fallback", JobID: 703,
+		Owner: "trusted", Repository: "private-repo", Labels: []string{"self-hosted"}, Provider: "test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := range 5 {
+		record, _, err := store.ClaimNext(ctx, now, 3)
+		if err != nil || record == nil {
+			t.Fatalf("try %d: ClaimNext = %#v %v", i+1, record, err)
+		}
+		handler.provision(ctx, *record)
+		got, found, err := store.Get(ctx, key)
+		if err != nil || !found {
+			t.Fatalf("Get = %t %v", found, err)
+		}
+		if got.Status != state.StatusPending || got.Attempts != 0 || got.GitHubRunnerID != 0 || !strings.Contains(got.LastError, "cap") {
+			t.Fatalf("try %d: status %q, attempts %d, runner %d, error %q", i+1, got.Status, got.Attempts, got.GitHubRunnerID, got.LastError)
+		}
+		now = got.NextAttemptAt.Add(time.Second)
+	}
+	if comp.created != 0 {
+		t.Fatalf("budget cap let %d runners through", comp.created)
+	}
+}
+
+// agePolicyStore records the age limit of a deferred job.
+type agePolicyStore struct {
+	state.Store
+	maxAge time.Duration
+}
+
+func (s *agePolicyStore) DeferProvisioningDemand(_ context.Context, _, _ string, _ time.Time, policy state.DeferPolicy) error {
+	s.maxAge = policy.MaxAge
+	return nil
+}
+
+func TestDemandCheckErrorDoesNotEndALongWait(t *testing.T) {
+	store := &agePolicyStore{}
+	handler := &Handler{store: store, maxAttempts: 5, maxRunnerAge: 4 * time.Hour, notify: make(chan struct{}, 1)}
+	handler.deferDemandCheck(context.Background(), state.Record{Key: "trusted/private-repo:704"}, errors.New("unexpected status 502"))
+	if store.maxAge != maxQueuedJobAge {
+		t.Fatalf("a waiting job is given up after %v, want %v", store.maxAge, maxQueuedJobAge)
 	}
 }

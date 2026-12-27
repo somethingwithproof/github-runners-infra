@@ -1266,7 +1266,8 @@ func (h *Handler) acquireRunnerBootstrapAuth(
 }
 
 const (
-	budgetRetryInterval = 5 * time.Minute
+	// Each try costs about four GitHub requests.
+	budgetRetryInterval = 15 * time.Minute
 	// GitHub cancels a job that has waited 24 hours for a self-hosted runner.
 	maxQueuedJobAge = 24 * time.Hour
 )
@@ -1295,21 +1296,20 @@ func (h *Handler) reserveBudget(ctx context.Context, record state.Record, resolv
 	if err == nil {
 		return true
 	}
-	if removeErr := h.removeIdleJIT(ctx, record); removeErr != nil {
-		log.Printf("WARN: remove JIT runner after budget block for %s: %v", record.Key, removeErr)
-	}
-	if errors.Is(err, budget.ErrBudgetExceeded) && ctx.Err() == nil {
-		// The cap can clear when a runner finishes or the day or month ends, so
-		// the job waits without using up its attempts.
-		retryAt := time.Now().Add(budgetRetryInterval)
-		if stateErr := h.store.DeferProvisioningDemand(context.WithoutCancel(ctx), record.Key, err.Error(), retryAt,
-			state.DeferPolicy{MaxAge: maxQueuedJobAge}); stateErr != nil {
-			log.Printf("ERROR: defer provision for %s after budget block: %v", record.Key, stateErr)
-		}
-		return false
-	}
 	h.provisionFailed(ctx, record, err)
 	return false
+}
+
+// deferForBudget keeps a job waiting without using up its attempts. The cap can
+// clear when a runner finishes or when the day or month ends.
+func (h *Handler) deferForBudget(ctx context.Context, record state.Record, cause error) {
+	if err := h.removeIdleJIT(ctx, record); err != nil {
+		log.Printf("WARN: remove JIT runner after budget block for %s: %v", record.Key, err)
+	}
+	policy := state.DeferPolicy{MaxAge: maxQueuedJobAge}
+	if err := h.store.DeferProvisioningDemand(context.WithoutCancel(ctx), record.Key, cause.Error(), time.Now().Add(budgetRetryInterval), policy); err != nil {
+		log.Printf("ERROR: defer provision for %s after budget block: %v", record.Key, err)
+	}
 }
 
 func (h *Handler) requireQueuedJob(ctx context.Context, record state.Record) bool {
@@ -1391,6 +1391,8 @@ func (h *Handler) deferDemandCheck(ctx context.Context, record state.Record, cau
 		return
 	}
 	retryAt, policy := h.demandDeferSpec(record, cause)
+	// The job may already have waited long for a spend cap.
+	policy.MaxAge = max(policy.MaxAge, maxQueuedJobAge)
 	if err := h.store.DeferProvisioningDemand(context.WithoutCancel(ctx), record.Key, cause.Error(), retryAt, policy); err != nil {
 		log.Printf("ERROR: defer job demand check for %s: %v", record.Key, err)
 	}
@@ -1435,6 +1437,10 @@ func (h *Handler) provisionFailed(ctx context.Context, record state.Record, err 
 		); stateErr != nil {
 			log.Printf("ERROR: defer rate-limited provision for %s: %v", record.Key, stateErr)
 		}
+		return
+	}
+	if errors.Is(err, budget.ErrBudgetExceeded) && !errors.Is(err, compute.ErrCreateOutcomeUnknown) {
+		h.deferForBudget(ctx, record, err)
 		return
 	}
 	if errors.Is(err, compute.ErrCreateOutcomeUnknown) {

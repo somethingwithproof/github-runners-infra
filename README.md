@@ -583,7 +583,7 @@ BUDGET_STATE_FILE=/var/lib/github-runners/budget.json
 `estimated_spend_usd{window="daily|monthly|in_flight"}` in Prometheus text
 format.
 
-A job that reaches a cap waits and is tried again every 5 minutes for up to 24
+A job that reaches a cap waits and is tried again every 15 minutes for up to 24
 hours, which is as long as GitHub keeps it queued.
 
 Admission reserves the estimated hourly rate for `MAX_RUNNER_AGE`. UTC daily and monthly totals use the runtime in each window. Provider billing can continue during outages or delayed deletion. Configure provider billing alerts for that exposure.
