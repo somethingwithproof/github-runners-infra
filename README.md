@@ -188,7 +188,7 @@ review.
 - A reviewed Chef installer SHA-256 and GitHub runner archive SHA-256
 - Outbound HTTPS from runner subnets, directly or through NAT
 
-`actions/runner` v2.336.0 also attempts the diagnostic request
+`actions/runner` (seen with v2.336.0) also attempts the diagnostic request
 `http://ssh.github.com/_dns` over TCP 80 when a job starts. The request is an
 upstream connectivity probe, not required runner traffic, so this project keeps
 the HTTPS-only policy and expects that probe to be denied. Suppress only the
@@ -243,8 +243,8 @@ REQUIRED_LABEL=self-hosted
 # Also accepts backward-compatible aliases DO_LABEL_SIZE_MAP or OCI_LABEL_SIZE_MAP (set only one).
 LABEL_SIZE_MAP=large=m7i.2xlarge
 
-RUNNER_VERSION=2.336.0
-RUNNER_SHA256=04cf0be1aff4c3ec3554466c39124ca250e3effd8873bb7e8d68535aa9505d5d
+RUNNER_VERSION=2.339.1
+RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 CHEF_INSTALLER_SHA256=replace-with-the-reviewed-installer-digest
 
 RUNNER_GROUP_ID=1
@@ -681,6 +681,9 @@ Keep ordinary lint and unit jobs on GitHub-hosted runners.
   provider sweep rather than entering an unbounded deletion loop.
 - Rotate cloud credentials and the GitHub App key according to policy.
 - Test image and checksum upgrades in a dedicated private repository.
+- Update `RUNNER_VERSION` and `RUNNER_SHA256` within a month of each runner release.
+  GitHub stops giving jobs to a version 63 days after a newer one becomes available.
+  `scripts/check-runner-version.sh FILE` checks a settings file.
 - Treat `MAX_RUNNER_AGE` as a fail-safe execution limit.
 - Set `MAX_LIVE_RUNNERS` to the maximum billed fleet size; `WORKER_COUNT` only
   controls how many lifecycle operations the controller processes in parallel.

@@ -30,11 +30,11 @@ Stock images support workflows that need the Actions runner and Docker. Use cold
 ```bash
 packer init packer/vultr.pkr.hcl
 packer validate \
-  -var "runner_version=2.337.0" \
-  -var "runner_sha256=70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613" \
+  -var "runner_version=2.339.1" \
+  -var "runner_sha256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f" \
   packer/vultr.pkr.hcl
 packer build \
-  -var "runner_version=2.337.0" \
-  -var "runner_sha256=70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613" \
+  -var "runner_version=2.339.1" \
+  -var "runner_sha256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f" \
   packer/vultr.pkr.hcl
 ```
