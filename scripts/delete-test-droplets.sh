@@ -22,6 +22,7 @@ fail() {
 }
 
 dry_run=false
+(($# <= 1)) || fail 'too many arguments'
 case "${1:-}" in
   '') ;;
   --dry-run) dry_run=true ;;
@@ -45,7 +46,7 @@ selected="$(jq --raw-output --slurp \
   --arg tag "$tag" --arg protected "$protected" --argjson hours "$max_hours" '
   if length != 1 or (.[0].droplets | type) != "array" then error("unexpected response") else .[0].droplets[] end
   | select(.tags | index($tag))
-  | select(any(.tags[]; test($protected)) | not)
+  | select(any(.tags[]; test($protected; "i")) | not)
   | select((now - (.created_at | fromdate)) > $hours * 3600)
   | [.id, .name, .size_slug, .created_at] | @tsv' <<<"$response")" || fail 'cannot read the droplet list'
 

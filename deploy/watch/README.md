@@ -4,7 +4,7 @@ Two jobs for the server that runs the controllers.
 
 | Job | When | What it does |
 | --- | --- | --- |
-| `runner-watch@<pool>` | every 5 minutes | Reports self-hosted jobs that wait longer than `MAX_QUEUE_MINUTES`, and a runner version that GitHub will soon refuse. It reports once when a problem starts and once when it ends. |
+| `runner-watch@<pool>` | every 5 minutes | Reports self-hosted jobs that wait longer than `MAX_QUEUE_MINUTES`, a runner version that GitHub will soon refuse, and repositories that it could not read three times in a row. It reports once when a problem starts and once when it ends. |
 | `delete-test-droplets` | every day | Deletes DigitalOcean droplets that have the tag `ephemeral` and are older than 24 hours. |
 
 The watcher asks GitHub which jobs are waiting, so it also notices a stopped
@@ -19,7 +19,7 @@ doctl compute droplet create my-test --tag-name ephemeral --size s-1vcpu-1gb --i
 ```
 
 A deleted droplet cannot be restored. The job never deletes a droplet without
-that tag, or one that also has a tag such as `production`, `staging`, `env:...`,
+that tag, or one that also has a tag such as `production` (in any capitalization), `staging`, `env:...`,
 `managed:...`, `role:...` or `runner-controller-...`. To keep a test droplet for
 longer, remove the tag. Change the tag or the age limit with `TEST_DROPLET_TAG`
 and `TEST_DROPLET_MAX_HOURS`.
@@ -66,5 +66,10 @@ and `TEST_DROPLET_MAX_HOURS`.
 ## Test the alert
 
 Set `MAX_QUEUE_MINUTES=1` in `watch-env` and start a workflow on the runners. A
-droplet takes about two minutes to start, so the next check opens an issue, and a
-later check closes it. Then set the value back to 10.
+droplet takes about two minutes to start, so run
+`systemctl start runner-watch@private-pool.service` about 90 seconds later. It
+should open an issue. Run it again when the job has started, and the issue should
+close. Then set the value back to 10.
+
+An alert is sent once. If the alert workflow itself fails, it is not repeated, so
+check that workflow after the test.

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -54,6 +55,8 @@ func TestDeleteTestDropletsScript(t *testing.T) {
 		droplet(6, 900*time.Hour, "ephemeral", "runner-controller-example"),
 		droplet(7, 900*time.Hour, "ephemeral", "env:prod"),
 		droplet(8, 900*time.Hour),
+		droplet(10, 900*time.Hour, "ephemeral", "Production"),
+		droplet(11, 900*time.Hour, "ephemeral", "Managed:Terraform"),
 		droplet(9, 900*time.Hour, "ephemeral", "benchmark"),
 	}
 	for _, test := range []struct {
@@ -73,6 +76,7 @@ func TestDeleteTestDropletsScript(t *testing.T) {
 		{name: "invalid tag", env: []string{"TEST_DROPLET_TAG=a&b"}, want: "not a valid tag"},
 		{name: "zero hours", env: []string{"TEST_DROPLET_MAX_HOURS=0"}, want: "must be a whole number"},
 		{name: "unknown argument", args: []string{"--force"}, want: "unknown argument"},
+		{name: "hidden dry run", args: []string{"", "--dry-run"}, want: "too many arguments"},
 		{name: "unexpected answer", body: `{"message":"no"}`, want: "cannot read the droplet list"},
 		{name: "empty answer", body: " ", want: "cannot read the droplet list"},
 	} {
@@ -129,12 +133,16 @@ type queuedJob struct {
 // fakeGitHub answers the requests of runner-watch.sh and records the alerts.
 type fakeGitHub struct {
 	t                   *testing.T
+	mu                  sync.Mutex
 	jobs                []queuedJob
+	olderRuns           int
 	alerts              []map[string]string
 	broken, alertBroken bool
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	switch path := r.URL.Path; {
 	case path == "/app/installations/2/access_tokens", path == "/app/installations/3/access_tokens":
 		if strings.Count(r.Header.Get("Authorization"), ".") != 2 {
@@ -151,7 +159,20 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"workflow_runs":[{"id":7}]}`)
+		// The run with the waiting job is the oldest, so it comes last.
+		runs := []map[string]int{}
+		for id := 1000; id < 1000+f.olderRuns; id++ {
+			runs = append(runs, map[string]int{"id": id})
+		}
+		runs = append(runs, map[string]int{"id": 7})
+		if r.URL.Query().Get("page") == "1" {
+			runs = runs[:min(len(runs), 100)]
+		} else {
+			runs = runs[min(len(runs), 100):]
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": runs})
+	case strings.HasPrefix(path, "/repos/o/r/actions/runs/1"):
+		_, _ = fmt.Fprint(w, `{"jobs":[]}`)
 	case path == "/repos/o/r/actions/runs/7/jobs":
 		list := []map[string]any{}
 		for _, j := range f.jobs {
@@ -197,13 +218,14 @@ func TestRunnerWatchScript(t *testing.T) {
 	server := httptest.NewServer(github)
 	defer server.Close()
 
-	const queueTitle, versionTitle = "Jobs are waiting for a runner: pool", "The runner version needs an update: pool"
+	const queueTitle, versionTitle, accessTitle = "Jobs are waiting for a runner: pool", "The runner version needs an update: pool", "The runner check cannot read a repository: pool"
 	// The steps share the saved state, so they run in order.
 	for _, step := range []struct {
 		name                string
 		jobs                []queuedJob
 		version             string
 		broken, alertBroken bool
+		olderRuns           int
 		ok                  bool
 		want                []string
 	}{
@@ -213,16 +235,22 @@ func TestRunnerWatchScript(t *testing.T) {
 		{name: "alert fails", jobs: []queuedJob{{"queued", "Self-Hosted", 11 * time.Minute}}, alertBroken: true},
 		{name: "alert is retried", jobs: []queuedJob{{"queued", "Self-Hosted", 11 * time.Minute}}, ok: true, want: []string{"open " + queueTitle}},
 		{name: "same problem", jobs: []queuedJob{{"queued", "self-hosted", 16 * time.Minute}}, ok: true},
+		{name: "same problem behind 100 newer runs", jobs: []queuedJob{{"queued", "Pool-Label", 17 * time.Minute}}, olderRuns: 100, ok: true},
 		{name: "GitHub fails", broken: true},
+		{name: "GitHub fails again", broken: true},
+		{name: "GitHub keeps failing", broken: true, want: []string{"open " + accessTitle}},
+		{name: "GitHub works", jobs: []queuedJob{{"queued", "pool-label", 18 * time.Minute}}, ok: true, want: []string{"resolved " + accessTitle}},
 		{name: "second problem", jobs: []queuedJob{{"queued", "self-hosted", 21 * time.Minute}}, version: "bad", ok: true, want: []string{"open " + versionTitle}},
 		{name: "version is unknown", jobs: []queuedJob{{"queued", "self-hosted", 26 * time.Minute}}, version: "offline"},
 		{name: "queue is clear", version: "bad", ok: true, want: []string{"resolved " + queueTitle}},
 		{name: "version is updated", version: "good", ok: true, want: []string{"resolved " + versionTitle}},
 	} {
-		github.jobs, github.broken, github.alertBroken, github.alerts = step.jobs, step.broken, step.alertBroken, nil
+		github.mu.Lock()
+		github.jobs, github.olderRuns, github.broken, github.alertBroken, github.alerts = step.jobs, step.olderRuns, step.broken, step.alertBroken, nil
+		github.mu.Unlock()
 		cmd := exec.Command(script)
 		cmd.Env = append(os.Environ(), "GITHUB_API_URL="+server.URL, "APP_ID=1", "APP_INSTALLATION_ID=2",
-			"APP_PRIVATE_KEY_FILE="+keyFile, "ALLOWED_REPOSITORIES=o/r", "ALERT_INSTALLATION_ID=3", "WATCH_NAME=pool", "ALERT_REPOSITORY=o/alerts",
+			"APP_PRIVATE_KEY_FILE="+keyFile, "ALLOWED_REPOSITORIES= o/r , ", "REQUIRED_LABEL=pool-label", "ALERT_INSTALLATION_ID=3", "WATCH_NAME=pool", "ALERT_REPOSITORY=o/alerts",
 			"STATE_DIRECTORY="+dir, "CHECK_RUNNER_VERSION="+checker, "RUNNER_VERSION="+step.version)
 		output, err := cmd.CombinedOutput()
 		if (err == nil) != step.ok {
@@ -231,6 +259,7 @@ func TestRunnerWatchScript(t *testing.T) {
 		if strings.Contains(string(output), fakeBearer) {
 			t.Errorf("%s: output contains the token", step.name)
 		}
+		github.mu.Lock()
 		var got []string
 		for _, alert := range github.alerts {
 			got = append(got, alert["state"]+" "+alert["title"])
@@ -241,5 +270,6 @@ func TestRunnerWatchScript(t *testing.T) {
 		if !slices.Equal(got, step.want) {
 			t.Errorf("%s: alerts %q, want %q", step.name, got, step.want)
 		}
+		github.mu.Unlock()
 	}
 }

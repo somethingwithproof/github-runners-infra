@@ -14,6 +14,7 @@
 # Settings:
 #   APP_ID, APP_INSTALLATION_ID, APP_PRIVATE_KEY_FILE  as for the controller
 #   ALLOWED_REPOSITORIES  as for the controller: the repositories to check
+#   REQUIRED_LABEL      as for the controller: also marks a job for this pool
 #   RUNNER_VERSION      as for the controller: checked if it is set
 #   WATCH_NAME          name of the pool in the alert
 #   ALERT_REPOSITORY    owner/name
@@ -72,30 +73,48 @@ if [[ "$alert_installation" != "$APP_INSTALLATION_ID" ]]; then
   alert_token="$(installation_token "$alert_installation")" || fail 'cannot get a token for the alert repository'
 fi
 
+# all_pages URL FILTER: print the output of FILTER for every page of a list.
+all_pages() {
+  local page answer
+  for page in {1..20}; do
+    answer="$(request "$token" "$1&per_page=100&page=$page")" || return 1
+    jq --exit-status --raw-output --arg repo "$repo" --argjson minutes "$max_minutes" \
+      --arg required "${REQUIRED_LABEL:-self-hosted}" "$2 | if length == 0 then \"\" else .[] end" <<<"$answer" || return 1
+    (($(jq '[.workflow_runs, .jobs] | map(length) | add' <<<"$answer") == 100)) || return 0
+  done
+}
+
 waiting=''
+unreadable=''
 IFS=',' read -ra repositories <<<"$ALLOWED_REPOSITORIES"
 for repo in "${repositories[@]}"; do
-  [[ "$repo" =~ $repository ]] || fail 'ALLOWED_REPOSITORIES must be a list of owner/name'
-  runs=''
-  for status in queued in_progress; do
-    page="$(request "$token" "$api/repos/$repo/actions/runs?status=$status&per_page=100" |
-      jq --exit-status --raw-output '.workflow_runs | map(.id | tostring) | join("\n") + "\n"')" ||
-      fail "cannot list the runs of $repo"
-    runs+="$page"$'\n'
-  done
+  repo="${repo//[[:space:]]/}"
+  [[ -n "$repo" ]] || continue
+  if ! [[ "$repo" =~ $repository ]]; then
+    unreadable+="- An entry in ALLOWED_REPOSITORIES is not owner/name."$'\n'
+    continue
+  fi
+  if ! queued="$(all_pages "$api/repos/$repo/actions/runs?status=queued" '.workflow_runs | map(.id)')" ||
+    ! started="$(all_pages "$api/repos/$repo/actions/runs?status=in_progress" '.workflow_runs | map(.id)')"; then
+    unreadable+="- Cannot list the workflow runs of $repo."$'\n'
+    continue
+  fi
   while read -r run; do
     [[ -n "$run" ]] || continue
-    jobs="$(request "$token" "$api/repos/$repo/actions/runs/$run/jobs?per_page=100")" ||
-      fail "cannot list the jobs of run $run in $repo"
-    found="$(jq --raw-output --arg repo "$repo" --argjson minutes "$max_minutes" '
-      .jobs[]
-      | select(.status == "queued" and any(.labels[]; ascii_downcase == "self-hosted"))
-      | ((now - (.created_at | fromdate)) / 60 | floor) as $age
-      | select($age >= $minutes)
-      | "- \($repo): \(.name | gsub("[^A-Za-z0-9 ()_./,:-]"; "")) has waited \($age) minutes. \(.html_url)"' <<<"$jobs")" ||
-      fail "cannot read the jobs of run $run in $repo"
+    # shellcheck disable=SC2016 # The variables belong to jq.
+    if ! found="$(all_pages "$api/repos/$repo/actions/runs/$run/jobs?filter=latest" '
+      [ .jobs[]
+        | select(.status == "queued")
+        | select(any(.labels[] | ascii_downcase; . == "self-hosted" or . == ($required | ascii_downcase)))
+        | ((now - (.created_at | fromdate)) / 60 | floor) as $age
+        | select($age >= $minutes)
+        | "- \($repo): \(.name | gsub("[^A-Za-z0-9 ()_./,:-]"; "")) has waited \($age) minutes. \(.html_url)" ]')"; then
+      unreadable+="- Cannot list the jobs of run $run in $repo."$'\n'
+      continue
+    fi
+    found="$(sed '/^$/d' <<<"$found")"
     [[ -z "$found" ]] || waiting+="$found"$'\n'
-  done < <(sort -u <<<"$runs")
+  done < <(printf '%s\n%s\n' "$queued" "$started" | sort -u)
 done
 
 # report KIND TITLE PROBLEM RESOLVED: start the workflow if the state changed.
@@ -110,13 +129,32 @@ report() {
   payload="$(jq --null-input --compact-output \
     --arg state "$state" --arg title "$2: $WATCH_NAME" --arg body "${body:0:20000}" \
     '{ref: "main", inputs: {state: $state, title: $title, body: $body}}')"
-  request "$alert_token" --request POST --data-raw "$payload" \
-    "$api/repos/$ALERT_REPOSITORY/actions/workflows/$workflow/dispatches" ||
+  request "$alert_token" --request POST --data-binary @/dev/fd/3 \
+    "$api/repos/$ALERT_REPOSITORY/actions/workflows/$workflow/dispatches" 3<<<"$payload" ||
     fail 'cannot start the alert workflow'
   printf '%s\n' "$state" >"$file.tmp"
   mv "$file.tmp" "$file"
   printf 'reported %s for %s (%s)\n' "$state" "$WATCH_NAME" "$1"
 }
+
+# Report unreadable repositories only after three checks in a row, because GitHub
+# has short outages.
+failures_file="$STATE_DIRECTORY/runner-watch-$WATCH_NAME-failures"
+failures=0
+if [[ -n "$unreadable" ]]; then
+  printf 'runner-watch: %s' "$unreadable" >&2
+  failures="$(cat "$failures_file" 2>/dev/null || printf 0)"
+  [[ "$failures" =~ ^[0-9]{1,6}$ ]] || failures=0
+  failures=$((10#$failures + 1))
+fi
+printf '%d\n' "$failures" >"$failures_file"
+if ((failures == 0 || failures >= 3)); then
+  report access 'The runner check cannot read a repository' "$unreadable" 'Every repository can be read again.'
+fi
+
+# A job may be hidden in a repository that could not be read, so "resolved" needs
+# a complete answer.
+[[ -n "$waiting" || -z "$unreadable" ]] || exit 1
 
 report queue 'Jobs are waiting for a runner' "$waiting" \
   "No job is waiting longer than $max_minutes minutes any more."
