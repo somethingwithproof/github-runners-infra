@@ -14,6 +14,7 @@ settings, state, network and firewall.
 | `MAX_LIVE_RUNNERS` | 20 | More jobs wait in the state file. The DigitalOcean account limit is shared by all pools. |
 | `MAX_ATTEMPTS` | 20 | About 40 minutes of retries. With the default of 5, a job is given up after about 75 seconds, which is too short when DigitalOcean has no capacity for the size. |
 | `MAX_RUNNER_AGE` | 4h | Longer than the 3-hour shutdown timer inside each droplet. |
+| `DO_REGION` | `nyc3` | On 27 December 2026, a 3.3 GB GitHub Actions cache downloaded at about 4 MB/s in `sfo3` and about 18 MB/s in `nyc3`. In `sfo3` the restore had not finished after 10 minutes and failed. `DO_VPC_UUID` must be a VPC in the same region. |
 | `CLOUD_INIT_PATH` | the Mantl template | It has `sudo`, Docker, Compose and buildx. `runner.yaml.tmpl` gives jobs no `sudo`. |
 
 Jobs that run longer than 3 hours need a higher `RUNNER_DEADMAN_MINUTES` and
@@ -27,17 +28,34 @@ accepts only push, schedule, manual and same-repository pull request events. It
 would refuse merge queue runs. Public repositories should use GitHub-hosted
 runners or a pool of their own.
 
+## Runner version
+
+GitHub stops giving jobs to a runner version 63 days after a newer one becomes
+available. Droplets then start and power off again, jobs stay queued, and the log
+repeats `failed reconciliation; queued a replacement`. Check the installed
+settings at least once a month, as root on the server. The script needs `curl` and
+`jq`:
+
+```sh
+check-runner-version /etc/github-runners/private-pool-env
+```
+
+It fails when a newer release is more than 30 days old. Then update
+`RUNNER_VERSION` and `RUNNER_SHA256` together and restart the service while no
+job is running. The checksum is on the
+[release page](https://github.com/actions/runner/releases).
+
 ## Install
 
 1. Check the `runs-on` of every workflow in the listed repositories against
    `ALLOWED_LABELS`.
-2. In DigitalOcean, create a VPC in `sfo3` and a firewall for the tag
+2. In DigitalOcean, create a VPC in `nyc3` and a firewall for the tag
    `runner-controller-private-pool`. Give it no inbound rules, and allow outbound
    HTTP, HTTPS and DNS. The controller creates no droplets if the firewall has
    inbound rules or lacks the tag. It does not check the outbound rules.
-   The main README recommends HTTPS-only egress. This pool also needs HTTP, as the
-   Kadupul and Mantl pools do, because container builds fetch signed Debian
-   packages over HTTP. Leave HTTP out if no job needs it.
+   The main README says never to allow general HTTP egress. This pool is an
+   exception, as the Kadupul and Mantl pools are, because container builds fetch
+   signed Debian packages over HTTP. Leave HTTP out if no job needs it.
 3. Check that the DigitalOcean token has the scopes listed in the
    [main README](../../README.md). They include `vpc:read` and `firewall:read`.
 4. Build the controller from a reviewed commit and test it:
@@ -57,6 +75,7 @@ runners or a pool of their own.
    | `private-pool-webhook` | `/usr/local/bin/private-pool-webhook` | root, 0755 |
    | `cloud-init/runner-mantl.yaml.tmpl` | `/opt/github-runners-private-pool/cloud-init/` | root, 0644 |
    | `deploy/private-pool/webhook.service` | `/etc/systemd/system/private-pool-webhook.service` | root, 0644 |
+   | `scripts/check-runner-version.sh` | `/usr/local/bin/check-runner-version` | root, 0755 |
    | settings based on `env.example` | `/etc/github-runners/private-pool-env` | webhook, 0600 |
 
 6. Start the service and check that it stays up:
