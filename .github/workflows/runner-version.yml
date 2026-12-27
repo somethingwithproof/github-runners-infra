@@ -26,3 +26,5 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/check-runner-version.sh deploy/*/env.example
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

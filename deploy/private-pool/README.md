@@ -32,16 +32,19 @@ runners or a pool of their own.
 GitHub stops giving jobs to a runner version 63 days after a newer one becomes
 available. Droplets then start and power off again, jobs stay queued, and the log
 repeats `failed reconciliation; queued a replacement`. Check the installed
-settings at least once a month:
+settings at least once a month, as root on the server. The script needs `curl` and
+`jq`:
 
 ```sh
-scripts/check-runner-version.sh /etc/github-runners/private-pool-env
+check-runner-version /etc/github-runners/private-pool-env
 ```
 
-The script fails when a newer release is more than 30 days old. Then update
+It fails when a newer release is more than 30 days old. Then update
 `RUNNER_VERSION` and `RUNNER_SHA256` together and restart the service while no
 job is running. The checksum is on the
-[release page](https://github.com/actions/runner/releases).
+[release page](https://github.com/actions/runner/releases). With
+`RUNNER_PREBAKED=true`, the runner comes from the image instead, so rebuild the
+image too.
 
 ## Install
 
@@ -73,6 +76,7 @@ job is running. The checksum is on the
    | `private-pool-webhook` | `/usr/local/bin/private-pool-webhook` | root, 0755 |
    | `cloud-init/runner-mantl.yaml.tmpl` | `/opt/github-runners-private-pool/cloud-init/` | root, 0644 |
    | `deploy/private-pool/webhook.service` | `/etc/systemd/system/private-pool-webhook.service` | root, 0644 |
+   | `scripts/check-runner-version.sh` | `/usr/local/bin/check-runner-version` | root, 0755 |
    | settings based on `env.example` | `/etc/github-runners/private-pool-env` | webhook, 0600 |
 
 6. Start the service and check that it stays up:

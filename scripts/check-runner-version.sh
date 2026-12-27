@@ -8,6 +8,8 @@
 #
 # Usage: check-runner-version.sh FILE...
 # MAX_AGE_DAYS (default 30): how long a newer release may exist before this fails.
+# GITHUB_TOKEN (optional): raises the API rate limit.
+# Needs curl and jq.
 set -euo pipefail
 
 releases_url=${RELEASES_URL:-https://api.github.com/repos/actions/runner/releases?per_page=100}
@@ -18,7 +20,17 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-releases=$(curl --fail --silent --show-error --location --retry 3 "$releases_url")
+# The token goes through standard input, so it never appears in the process list.
+releases=$(
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN"
+  fi | curl --config - --fail --silent --show-error --location --retry 3 "$releases_url"
+) || releases=
+# Some curl versions exit 0 after a failed request, so check the answer too.
+if ! jq --exit-status 'type == "array" and length > 0' <<<"$releases" >/dev/null 2>&1; then
+  echo "could not read the runner releases from GitHub" >&2
+  exit 1
+fi
 result=0
 
 for file in "$@"; do

@@ -39,6 +39,19 @@ func TestCheckRunnerVersionScript(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Run("no answer from GitHub", func(t *testing.T) {
+		settings := filepath.Join(t.TempDir(), "env")
+		if err := os.WriteFile(settings, []byte("RUNNER_VERSION=2.10.1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(script, settings)
+		cmd.Env = append(os.Environ(), "RELEASES_URL=file://"+releases+".missing")
+		output, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(output), "could not read the runner releases") {
+			t.Errorf("error = %v, output %q", err, output)
+		}
+	})
+
 	for _, test := range []struct {
 		name, settings, want string
 		ok                   bool
