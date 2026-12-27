@@ -1,0 +1,7 @@
+# Private repository that holds the workflow runner-alert.yml.
+ALERT_REPOSITORY=example-owner/example-private-repository
+# App installation that ALERT_REPOSITORY belongs to.
+ALERT_INSTALLATION_ID=12345678
+MAX_QUEUE_MINUTES=10
+TEST_DROPLET_TAG=ephemeral
+TEST_DROPLET_MAX_HOURS=24

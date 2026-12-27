@@ -1,0 +1,25 @@
+[Unit]
+Description=Report waiting jobs of the %i runner pool
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=webhook
+Group=webhook
+EnvironmentFile=/etc/github-runners/%i-env
+EnvironmentFile=/etc/github-runners/watch-env
+Environment=WATCH_NAME=%i
+UnsetEnvironment=DIGITALOCEAN_TOKEN WEBHOOK_SECRET
+ExecStart=/usr/local/bin/runner-watch
+StateDirectory=runner-watch
+StateDirectoryMode=0700
+TimeoutStartSec=4min
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077

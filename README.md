@@ -587,6 +587,9 @@ Admission reserves the estimated hourly rate for `MAX_RUNNER_AGE`. UTC daily and
 
 ### Monitor the controller
 
+[`deploy/watch`](deploy/watch/README.md) opens a GitHub issue when jobs wait too
+long, and deletes forgotten DigitalOcean test droplets.
+
 Set `METRICS_ADDR=127.0.0.1:9090` to scrape `GET /metrics` on a separate
 listener. Leaving it unset disables this listener. `METRICS_ADDR` must bind
 `localhost` or a loopback/private IP address with an explicit port; wildcard

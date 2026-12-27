@@ -1,0 +1,22 @@
+[Unit]
+Description=Delete forgotten test droplets
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=webhook
+Group=webhook
+EnvironmentFile=/etc/github-runners/private-pool-env
+EnvironmentFile=/etc/github-runners/watch-env
+UnsetEnvironment=WEBHOOK_SECRET
+ExecStart=/usr/local/bin/delete-test-droplets
+TimeoutStartSec=10min
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
