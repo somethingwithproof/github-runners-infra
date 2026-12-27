@@ -40,7 +40,7 @@ and `TEST_DROPLET_MAX_HOURS`.
    | `scripts/delete-test-droplets.sh` | `/usr/local/bin/delete-test-droplets` | root, 0755 |
    | `scripts/check-runner-version.sh` | `/usr/local/bin/check-runner-version` | root, 0755 |
    | `deploy/watch/*.service`, `deploy/watch/*.timer` | `/etc/systemd/system/` | root, 0644 |
-   | settings based on `deploy/watch/env.example` | `/etc/github-runners/watch-env` | root, 0600 |
+   | settings based on `deploy/watch/watch-env.example` | `/etc/github-runners/watch-env` | root, 0600 |
 
    The watcher also reads `/etc/github-runners/<pool>-env`, the settings file of
    the controller. The cleanup reads the DigitalOcean token from
