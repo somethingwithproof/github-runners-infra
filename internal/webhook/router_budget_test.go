@@ -84,6 +84,27 @@ func TestBudgetCircuitBreakerBlocksProvisionButAllowsCleanup(t *testing.T) {
 	if snap := tracker.Snapshot(); snap.BudgetBlockedTotal != 1 {
 		t.Fatalf("BudgetBlockedTotal = %d, want 1", snap.BudgetBlockedTotal)
 	}
+	// The job waits, however often it is blocked, and does not use up attempts.
+	for i := range 5 {
+		blocked, found, err := store.Get(ctx, key)
+		if err != nil || !found {
+			t.Fatalf("Get = %t %v", found, err)
+		}
+		if blocked.Status != state.StatusPending || blocked.Attempts != 0 || !blocked.NextAttemptAt.After(time.Now()) {
+			t.Fatalf("after block %d: status %q, attempts %d, next attempt %v", i+1, blocked.Status, blocked.Attempts, blocked.NextAttemptAt)
+		}
+		if early, _, err := store.ClaimNext(ctx, time.Now(), 3); err != nil || early != nil {
+			t.Fatalf("early ClaimNext = %#v %v", early, err)
+		}
+		again, _, err := store.ClaimNext(ctx, blocked.NextAttemptAt.Add(time.Second), 3)
+		if err != nil || again == nil {
+			t.Fatalf("ClaimNext after the wait = %#v %v", again, err)
+		}
+		handler.provision(ctx, *again)
+	}
+	if comp.created != 0 {
+		t.Fatalf("budget cap let %d runners through", comp.created)
+	}
 
 	// Cleanup of an existing runner must still succeed even while over cap.
 	existingKey := "trusted/private-repo:existing"

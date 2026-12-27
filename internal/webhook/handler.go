@@ -1265,6 +1265,12 @@ func (h *Handler) acquireRunnerBootstrapAuth(
 	return jit, "", true
 }
 
+const (
+	budgetRetryInterval = 5 * time.Minute
+	// GitHub cancels a job that has waited 24 hours for a self-hosted runner.
+	maxQueuedJobAge = 24 * time.Hour
+)
+
 func (h *Handler) reserveBudget(ctx context.Context, record state.Record, resolvedSize string, spotPref *bool) bool {
 	if h.budgetTracker == nil || !h.budgetTracker.Enabled() {
 		return true
@@ -1291,6 +1297,16 @@ func (h *Handler) reserveBudget(ctx context.Context, record state.Record, resolv
 	}
 	if removeErr := h.removeIdleJIT(ctx, record); removeErr != nil {
 		log.Printf("WARN: remove JIT runner after budget block for %s: %v", record.Key, removeErr)
+	}
+	if errors.Is(err, budget.ErrBudgetExceeded) && ctx.Err() == nil {
+		// The cap can clear when a runner finishes or the day or month ends, so
+		// the job waits without using up its attempts.
+		retryAt := time.Now().Add(budgetRetryInterval)
+		if stateErr := h.store.DeferProvisioningDemand(context.WithoutCancel(ctx), record.Key, err.Error(), retryAt,
+			state.DeferPolicy{MaxAge: maxQueuedJobAge}); stateErr != nil {
+			log.Printf("ERROR: defer provision for %s after budget block: %v", record.Key, stateErr)
+		}
+		return false
 	}
 	h.provisionFailed(ctx, record, err)
 	return false
