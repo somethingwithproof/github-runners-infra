@@ -684,7 +684,9 @@ Keep ordinary lint and unit jobs on GitHub-hosted runners.
 - Update `RUNNER_VERSION` and `RUNNER_SHA256` within a month of each runner release.
   GitHub stops giving jobs to a version 63 days after a newer one becomes available.
   `scripts/check-runner-version.sh FILE` checks a settings file.
-  Rebuild prebaked images as well, because they contain their own runner.
+  Prebaked images contain their own runner: rebuild them and select the new image
+  (for example `AWS_AMI_ID`). Then restart the controller while no job is running,
+  because it reads its settings only at startup.
 - Treat `MAX_RUNNER_AGE` as a fail-safe execution limit.
 - Set `MAX_LIVE_RUNNERS` to the maximum billed fleet size; `WORKER_COUNT` only
   controls how many lifecycle operations the controller processes in parallel.

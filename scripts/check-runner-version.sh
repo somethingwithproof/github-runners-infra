@@ -19,6 +19,10 @@ if [ $# -eq 0 ]; then
   echo "usage: $0 FILE..." >&2
   exit 2
 fi
+if ! [[ $max_age_days =~ ^[0-9]{1,4}$ ]]; then
+  echo "MAX_AGE_DAYS must be a whole number of days" >&2
+  exit 2
+fi
 
 # The token goes through standard input, so it never appears in the process list.
 releases=$(
@@ -38,26 +42,31 @@ result=0
 for file in "$@"; do
   # Only this line is read, so the script is safe to run on a live settings file.
   version=$(sed -n 's/^RUNNER_VERSION=//p' "$file")
+  # systemd accepts a value in matching quotes.
+  if [[ $version =~ ^\"([^\"]*)\"$ || $version =~ ^\'([^\']*)\'$ ]]; then
+    version=${BASH_REMATCH[1]}
+  fi
   if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "$file: no valid RUNNER_VERSION" >&2
     result=1
     continue
   fi
-  # Prints "<days since the oldest newer release> <latest version>".
-  if ! answer=$(jq --exit-status --raw-output --arg version "$version" '
+  # Prints "<ok or old> <days since the oldest newer release> <latest version>".
+  if ! answer=$(jq --exit-status --raw-output --arg version "$version" --arg limit "$max_age_days" '
     def parts: ltrimstr("v") | split(".") | map(tonumber);
     [.[] | select((.draft or .prerelease) | not)]
     | if any(.[]; .tag_name == "v" + $version) then . else error("unknown version") end
     | (max_by(.tag_name | parts).tag_name | ltrimstr("v")) as $latest
     | [.[] | select((.tag_name | parts) > ($version | parts)) | .published_at | fromdate]
-    | (if length == 0 then 0 else (now - min) / 86400 | floor end) as $days
-    | "\($days) \($latest)"' <<<"$releases" 2>/dev/null); then
+    | (if length == 0 then 0 else (now - min) / 86400 end) as $days
+    | (if $days > ($limit | tonumber) then "old" else "ok" end) as $state
+    | "\($state) \($days | floor) \($latest)"' <<<"$releases" 2>/dev/null); then
     echo "$file: runner $version is not a listed release" >&2
     result=1
     continue
   fi
-  read -r days latest <<<"$answer"
-  if [ "$days" -gt "$max_age_days" ]; then
+  read -r state days latest <<<"$answer"
+  if [ "$state" != ok ]; then
     echo "$file: runner $version was superseded $days days ago; update to $latest" >&2
     result=1
   else
